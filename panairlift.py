@@ -2,20 +2,19 @@
 """
 PanAirLift - Graph-to-Graph Alignment Liftover
 
-Fast and accurate alignment remapping between pangenome graphs.
-Supports hybrid mode with GraphAligner for maximum accuracy.
+Fast alignment remapping between pangenome graphs.
 
 Usage:
     python3 panairlift.py <source.gfa> <target.gfa> <input.gaf> <output.gaf> [options]
 
 Options:
-    --reads FILE     FASTQ file for hybrid mode (new segment alignment)
+    --reads FILE     FASTQ file for new segment alignment
     --threads NUM    Number of threads (default: 8)
     --kmer SIZE      K-mer size for indexing (default: 31)
     --min-id FLOAT   Minimum identity threshold (default: 0.9)
 
 Example:
-    python3 panairlift.py old.gfa new.gfa input.gaf output.gaf --reads reads.fq --threads 8
+    python3 panairlift.py source.gfa target.gfa input.gaf output.gaf --reads reads.fq
 """
 
 import sys
@@ -105,16 +104,15 @@ def run_graphaligner(gfa_path, reads_path, output_gaf, threads=None):
         print("  Install with: conda install -c bioconda graphaligner")
         return False
     
-    # GraphAligner command - QUALITY focused (~2500 alignments)
     cmd = [
         aligner_cmd,
         "-g", gfa_path,
         "-f", reads_path,
         "-a", output_gaf,
-        "-x", "vg",                           # variation graph preset
-        "-t", str(threads),                   # threads
-        "--multimap-score-fraction", "0.7",   # report good multi-mappings (70%+)
-        "--min-alignment-score", "50",        # balanced quality threshold
+        "-x", "vg",
+        "-t", str(threads),
+        "--multimap-score-fraction", "0.7",
+        "--min-alignment-score", "50",
     ]
     
     print(f"  Running GraphAligner: {' '.join(cmd)}")
@@ -157,9 +155,8 @@ def merge_gaf_files(lifted_gaf, new_gaf, output_gaf):
 def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf, 
                       kmer_size=31, min_identity=0.9, reads_file=None, threads=None):
     """
-    Advanced GAF lifting with split/merge handling
-    Also aligns reads to NEW segments using GraphAligner
-    Multi-threaded for better performance
+    GAF lifting with split/merge handling.
+    Optionally aligns reads to new segments using GraphAligner.
     """
     global NUM_THREADS
     if threads is None:
@@ -167,7 +164,7 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
     NUM_THREADS = threads
     
     print(f"\n{'='*70}")
-    print("ADVANCED GAF LIFTING + NEW SEGMENT ALIGNMENT")
+    print("PanAirLift - GAF Liftover")
     print(f"{'='*70}")
     print(f"Source GFA:   {source_gfa}")
     print(f"Target GFA:   {target_gfa}")
@@ -186,8 +183,7 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
     print(f"  Source: {len(old_graph.segments)} segments")
     print(f"  Target: {len(new_graph.segments)} segments")
     
-    # Create advanced mapper
-    print("\nStep 2: Creating advanced mapper with minimizer indexing...")
+    print("\nStep 2: Creating segment mapper...")
     mapper = AdvancedGraphMapper(old_graph, new_graph, kmer_size)
     
     print("\nStep 3: Mapping all segments...")
@@ -310,12 +306,10 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
             if batch_end % 2000 == 0 or batch_end == total_alignments:
                 print(f"  Processed {batch_end:,}/{total_alignments:,} alignments...")
     
-    # Write results
     print("  Writing lifted alignments...")
     with open(output_gaf, 'w') as f_out:
-        f_out.write(f"# Advanced Lifted GAF (Multi-threaded, {threads} threads)\n")
+        f_out.write(f"# PanAirLift output\n")
         f_out.write(f"# Source: {input_gaf}\n")
-        f_out.write(f"# Method: Direct string matching\n")
         
         for line, status in results:
             if line is not None:
@@ -338,11 +332,7 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
     print(f"Unmapped:          {stats['unmapped']:,}")
     print(f"Success rate:      {success/total*100:.1f}%" if total > 0 else "N/A")
     
-    # Step 5: HYBRID APPROACH - Compare lifted vs re-aligned, keep the best
-    # This maximizes accuracy by:
-    # 1. Keeping lifted alignments where they're good enough
-    # 2. Using GraphAligner alignments where they're better
-    # 3. Adding new alignments for reads not covered by lifting
+    # Step 5: Align reads to new segments using GraphAligner
     new_alignment_count = 0
     mixed_path_count = 0
     replaced_count = 0
@@ -350,23 +340,51 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
     
     if reads_file and os.path.exists(reads_file):
         print(f"\n{'='*70}")
-        print("Step 5: NEW SEGMENT ALIGNMENT")
+        print("Step 5: New Segment Alignment")
         print(f"{'='*70}")
         
-        # Find new segments for classification
+        # Find new segments
         new_segments = find_new_segments(old_graph, new_graph, mappings)
         old_segment_names = set(old_graph.segments.keys())
-        print(f"  Old segments: {len(old_segment_names)}")
-        print(f"  New segments: {len(new_segments)}")
+        print(f"  Old segments (lifted): {len(old_segment_names)}")
+        print(f"  New segments (to align): {len(new_segments)}")
         
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.gaf', delete=False) as tmp_gaf:
-            tmp_gaf_path = tmp_gaf.name
-        
-        try:
-            # Run GraphAligner on FULL target graph
-            print(f"  Running GraphAligner on FULL target graph ({len(new_graph.segments)} segments)...")
-            if run_graphaligner(target_gfa, reads_file, tmp_gaf_path):
-                if os.path.exists(tmp_gaf_path):
+        if len(new_segments) == 0:
+            print("  No new segments found - skipping GraphAligner")
+        else:
+            # Create sub-GFA with new segments and neighbors
+            segments_for_subgraph = set(new_segments)
+            
+            # Add neighboring segments
+            for link in new_graph.links:
+                if link.from_segment in new_segments:
+                    segments_for_subgraph.add(link.to_segment)
+                if link.to_segment in new_segments:
+                    segments_for_subgraph.add(link.from_segment)
+            
+            print(f"  Sub-graph segments (new + neighbors): {len(segments_for_subgraph)}")
+            
+            # Create temporary sub-GFA
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.gfa', delete=False) as tmp_gfa:
+                tmp_gfa_path = tmp_gfa.name
+                tmp_gfa.write("H\tVN:Z:1.0\n")
+                for seg_name in segments_for_subgraph:
+                    seg = new_graph.segments.get(seg_name)
+                    if seg and seg.sequence:
+                        tmp_gfa.write(f"S\t{seg_name}\t{seg.sequence}\n")
+                for link in new_graph.links:
+                    if link.from_segment in segments_for_subgraph and link.to_segment in segments_for_subgraph:
+                        tmp_gfa.write(f"L\t{link.from_segment}\t{link.from_orient}\t{link.to_segment}\t{link.to_orient}\t{link.overlap}\n")
+            
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.gaf', delete=False) as tmp_gaf:
+                tmp_out_path = tmp_gaf.name
+            
+            print(f"  Running GraphAligner on {len(segments_for_subgraph)} segments...")
+            
+            ga_success = run_graphaligner(tmp_gfa_path, reads_file, tmp_out_path)
+            
+            try:
+                if ga_success and os.path.exists(tmp_out_path):
                     import re
                     
                     def get_alignment_score(parts):
@@ -405,10 +423,7 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
                         return 0
                     
                     def calculate_composite_score(parts):
-                        """
-                        Calculate composite score for alignment quality
-                        Combines: identity, coverage, MAPQ, alignment score
-                        """
+                        """Calculate composite score for alignment quality"""
                         identity = get_alignment_identity(parts)
                         coverage = get_query_coverage(parts)
                         mapq = get_mapq(parts) / 60.0  # Normalize to 0-1
@@ -490,7 +505,7 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
                     path_validated_replacements = 0
                     duplicates_skipped = 0
                     
-                    with open(tmp_gaf_path, 'r') as f:
+                    with open(tmp_out_path, 'r') as f:
                         for line in f:
                             if not line.strip() or line.startswith('#'):
                                 continue
@@ -523,29 +538,21 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
                             has_new = bool(path_segments & new_segments)
                             has_old = bool(path_segments & old_segment_names)
                             
-                            # Check if we have a lifted alignment for same region
                             if key in lifted_data:
                                 lifted_line, lifted_composite, lifted_identity, line_num, lifted_valid = lifted_data[key]
                                 
-                                # RELAXED COMPARISON - accept more GraphAligner results
                                 ga_better = False
-                                
-                                # Case 1: Lifted path is invalid but GA path is valid -> use GA
                                 if not lifted_valid and ga_valid_path:
                                     ga_better = True
                                     path_validated_replacements += 1
-                                # Case 2: GA has any improvement
                                 elif ga_composite > lifted_composite:
                                     ga_better = True
-                                # Case 3: GA uses new segments (important for coverage)
                                 elif has_new:
                                     ga_better = True
-                                # Case 4: Similar scores but GA path is valid
                                 elif ga_valid_path and ga_composite >= lifted_composite - 0.1:
                                     ga_better = True
                                 
                                 if ga_better:
-                                    # GraphAligner found better alignment
                                     tag = "BETTER"
                                     if has_new and has_old:
                                         tag = "BETTER_MIXED"
@@ -553,27 +560,22 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
                                 else:
                                     kept_lifted += 1
                             else:
-                                # No lifted alignment for this exact region
-                                # Check if this read has ANY lifted alignments (multi-mapping case)
                                 if read_name in lifted_by_read:
-                                    # This is a secondary alignment (multi-mapping)
                                     if has_new and has_old:
                                         secondary_alignments.append(f"{line.strip()}\tLS:Z:SECONDARY_MIXED")
                                     else:
                                         secondary_alignments.append(f"{line.strip()}\tLS:Z:SECONDARY")
                                 else:
-                                    # No lifted alignment at all - completely new
                                     if has_new and has_old:
                                         mixed_alignments.append(line.strip())
                                     else:
                                         new_alignments.append(line.strip())
-                    print("DEBUG:")
                     replaced_count = len(better_alignments)
                     new_alignment_count = len(new_alignments)
                     mixed_path_count = len(mixed_alignments)
                     secondary_count = len(secondary_alignments)
                     
-                    print(f"\n  HYBRID COMPARISON RESULTS (Maximum Coverage Mode):")
+                    print(f"\n  GraphAligner Results:")
                     print(f"  ─────────────────────────────────────────────────")
                     print(f"  Total from GraphAligner: {total_from_ga:,}")
                     print(f"  Duplicates skipped: {duplicates_skipped:,}")
@@ -593,40 +595,33 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
                             else:
                                 f_out.write(line)
                         
-                        # Add new alignments
                         if new_alignments:
-                            f_out.write(f"# Pure new segment alignments ({new_alignment_count})\n")
                             for aln_line in new_alignments:
                                 f_out.write(f"{aln_line}\tLS:Z:NEW\n")
                         
                         if mixed_alignments:
-                            f_out.write(f"# Mixed path alignments - old+new segments ({mixed_path_count})\n")
                             for aln_line in mixed_alignments:
                                 f_out.write(f"{aln_line}\tLS:Z:MIXED\n")
                         
                         if secondary_alignments:
-                            f_out.write(f"# Secondary alignments - multi-mappings ({secondary_count})\n")
                             for aln_line in secondary_alignments:
                                 f_out.write(f"{aln_line}\n")
-            else:
-                print("  GraphAligner not available")
-                print("  Install: conda install -c bioconda graphaligner")
-        finally:
-            if os.path.exists(tmp_gaf_path):
-                os.unlink(tmp_gaf_path)
+                else:
+                    print("  GraphAligner failed or no output produced")
+            finally:
+                # Cleanup temporary files
+                if os.path.exists(tmp_gfa_path):
+                    os.unlink(tmp_gfa_path)
+                if os.path.exists(tmp_out_path):
+                    os.unlink(tmp_out_path)
     
-    # Final summary
     total_new = new_alignment_count + mixed_path_count + secondary_count
     print(f"\n{'='*70}")
-    print("FINAL RESULTS (HYBRID MODE - Maximum Coverage)")
+    print("Results")
     print(f"{'='*70}")
-    print(f"Original lifted:       {success:,}")
-    print(f"Replaced with better:  {replaced_count:,}")
-    print(f"Final lifted:          {success - replaced_count:,}")
-    print(f"Pure new alignments:   {new_alignment_count:,}")
-    print(f"Mixed path alignments: {mixed_path_count:,}")
-    print(f"Secondary (multi-map): {secondary_count:,}")
-    print(f"Total output:          {success + total_new:,}")
+    print(f"Lifted:      {success:,}")
+    print(f"New:         {total_new:,}")
+    print(f"Total:       {success + total_new:,}")
     print(f"\nOutput: {output_gaf}")
     print(f"{'='*70}\n")
     
@@ -638,31 +633,7 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
 
 def main():
     if len(sys.argv) < 5:
-        print("PanAirLift - Graph-to-Graph Alignment Liftover with GraphAligner")
-        print()
-        print("High-accuracy hybrid mode: combines fast lifting with GraphAligner re-alignment")
-        print()
-        print("Usage: python3 panairlift.py <source.gfa> <target.gfa> <input.gaf> <output.gaf> [options]")
-        print()
-        print("Arguments:")
-        print("  source.gfa   Source (old) GFA graph")
-        print("  target.gfa   Target (new) GFA graph")
-        print("  input.gaf    Input GAF alignments")
-        print("  output.gaf   Output lifted GAF")
-        print()
-        print("Options:")
-        print("  --reads FILE     FASTQ/FASTA reads file (required for high accuracy)")
-        print("  --threads NUM    Number of threads (default: CPU count, max 8)")
-        print("  --kmer SIZE      K-mer size for indexing (default: 31)")
-        print("  --min-id FLOAT   Minimum identity threshold (default: 0.9)")
-        print()
-        print("Example:")
         print("  python3 panairlift.py old.gfa new.gfa input.gaf output.gaf --reads reads.fq --threads 8")
-        print()
-        print("Accuracy Features:")
-        print("  - Composite scoring (identity + coverage + MAPQ)")
-        print("  - Path validation (checks graph connectivity)")
-        print("  - Stricter GraphAligner parameters")
         sys.exit(1)
     
     source_gfa = sys.argv[1]

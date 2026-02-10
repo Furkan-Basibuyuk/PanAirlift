@@ -1,8 +1,8 @@
 # PanAirLift - Graph-to-Graph Alignment Liftover
 
-Accurate graph-to-graph alignment remapping using GraphAligner for maximum accuracy.
+Fast alignment remapping between pangenome graphs.
 
-## 📦 Installation
+## Installation
 
 ### Requirements
 
@@ -17,7 +17,7 @@ GraphAligner
 conda install -c bioconda graphaligner
 ```
 
-## 🚀 Usage
+## Usage
 
 ```bash
 python3 panairlift.py \
@@ -33,12 +33,12 @@ python3 panairlift.py \
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--reads FILE` | FASTQ/FASTA reads file (required for full accuracy) | None |
+| `--reads FILE` | FASTQ/FASTA reads file for new segment alignment | None |
 | `--threads NUM` | Number of threads | CPU count (max 8) |
 | `--kmer SIZE` | K-mer size for indexing | 31 |
 | `--min-id FLOAT` | Minimum identity threshold | 0.9 |
 
-## 🔬 Algorithm
+## Algorithm
 
 ### 1. Segment Mapping
 
@@ -54,14 +54,13 @@ For each alignment in the input GAF:
 2. Map each node to target graph
 3. Reconstruct path in target coordinates
 
-### 3. GraphAligner Re-alignment
+### 3. New Segment Alignment
 
-1. Run GraphAligner on full target graph
-2. Compare lifted vs re-aligned scores
-3. Keep the better alignment for each read
-4. Add new alignments for uncovered segments
+1. Identify new segments in target graph
+2. Run GraphAligner on new segments
+3. Add new alignments to output
 
-## 📊 Output Tags
+## Output Tags
 
 | Tag | Description |
 |-----|-------------|
@@ -70,29 +69,21 @@ For each alignment in the input GAF:
 | `LS:Z:NEW` | New alignment from GraphAligner |
 | `LS:Z:MIXED` | Mixed path (old + new segments) |
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 Airlift/
-├── panairlift.py              # Main CLI
+├── panairlift.py           # Main CLI
 ├── README.md
 └── src/
-    ├── io/                 # Input/Output
+    ├── core/               # I/O handlers
     │   ├── gfa_parser.py
-    │   ├── gaf_handler.py
-    │   └── format_detector.py
-    ├── mapper/             # Graph mapping
-    │   ├── segment_mapper.py
-    │   ├── node_mapper.py
-    │   └── chain_builder.py
-    ├── lifter/             # Alignment lifting
-    │   ├── gaf_lifter.py
-    │   └── alignment_lifter.py
-    └── pipeline/
-        └── pipeline.py
+    │   └── gaf_handler.py
+    └── mapper/             # Graph mapping
+        └── segment_mapper.py
 ```
 
-## 🧪 Example
+## Example
 
 ```bash
 python3 panairlift.py \
@@ -107,20 +98,19 @@ python3 panairlift.py \
 Output:
 ```
 ======================================================================
-FINAL RESULTS (HYBRID MODE)
+Results
 ======================================================================
-Original lifted:       3,234
-Updated:  81
-Pure new alignments:   2,007
-Total output:          5,241
+Lifted:      3,234
+New:         2,007
+Total:       5,241
 ======================================================================
 ```
 
-## 📖 API Usage
+## API Usage
 
 ```python
-from src.io.gfa_parser import parse_gfa_file
-from src.io.gaf_handler import GAFReader
+from src.core.gfa_parser import parse_gfa_file
+from src.core.gaf_handler import GAFReader
 from src.mapper.segment_mapper import AdvancedGraphMapper
 
 # Parse graphs
@@ -132,7 +122,7 @@ mapper = AdvancedGraphMapper(source, target)
 mappings = mapper.create_all_mappings(min_identity=0.9)
 ```
 
-## 📚 References
+## References
 
 1. Kim et al. "AirLift: A Fast and Comprehensive Technique for Remapping Alignments between Reference Genomes"
 2. [GFA Specification](https://github.com/GFA-spec/GFA-spec)
