@@ -1,4 +1,4 @@
-# AirLift - Graph-to-Graph Alignment Liftover
+# PanAirLift - Graph-to-Graph Alignment Liftover
 
 Accurate graph-to-graph alignment remapping using GraphAligner for maximum accuracy.
 
@@ -20,7 +20,7 @@ conda install -c bioconda graphaligner
 ## 🚀 Usage
 
 ```bash
-python3 airlift.py \
+python3 panairlift.py \
   source.gfa \
   target.gfa \
   input.gaf \
@@ -68,14 +68,13 @@ For each alignment in the input GAF:
 | `LS:Z:OK` | Successfully lifted |
 | `LS:Z:PARTIAL` | Partially lifted |
 | `LS:Z:NEW` | New alignment from GraphAligner |
-| `LS:Z:BETTER` | GraphAligner found better alignment |
 | `LS:Z:MIXED` | Mixed path (old + new segments) |
 
 ## 📁 Project Structure
 
 ```
 Airlift/
-├── airlift.py              # Main CLI
+├── panairlift.py              # Main CLI
 ├── README.md
 └── src/
     ├── io/                 # Input/Output
@@ -96,7 +95,7 @@ Airlift/
 ## 🧪 Example
 
 ```bash
-python3 airlift.py \
+python3 panairlift.py \
   ecoli-100.gfa \
   ecoli-500.gfa \
   ecoli-100.gaf \

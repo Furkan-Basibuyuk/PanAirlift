@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-AirLift - Graph-to-Graph Alignment Liftover
+PanAirLift - Graph-to-Graph Alignment Liftover
 
 Fast and accurate alignment remapping between pangenome graphs.
 Supports hybrid mode with GraphAligner for maximum accuracy.
 
 Usage:
-    python3 airlift.py <source.gfa> <target.gfa> <input.gaf> <output.gaf> [options]
+    python3 panairlift.py <source.gfa> <target.gfa> <input.gaf> <output.gaf> [options]
 
 Options:
     --reads FILE     FASTQ file for hybrid mode (new segment alignment)
@@ -15,7 +15,7 @@ Options:
     --min-id FLOAT   Minimum identity threshold (default: 0.9)
 
 Example:
-    python3 airlift.py old.gfa new.gfa input.gaf output.gaf --reads reads.fq --threads 8
+    python3 panairlift.py old.gfa new.gfa input.gaf output.gaf --reads reads.fq --threads 8
 """
 
 import sys
@@ -638,11 +638,11 @@ def run_advanced_lift(source_gfa, target_gfa, input_gaf, output_gaf,
 
 def main():
     if len(sys.argv) < 5:
-        print("AirLift - Graph-to-Graph Alignment Liftover with GraphAligner")
+        print("PanAirLift - Graph-to-Graph Alignment Liftover with GraphAligner")
         print()
         print("High-accuracy hybrid mode: combines fast lifting with GraphAligner re-alignment")
         print()
-        print("Usage: python3 airlift.py <source.gfa> <target.gfa> <input.gaf> <output.gaf> [options]")
+        print("Usage: python3 panairlift.py <source.gfa> <target.gfa> <input.gaf> <output.gaf> [options]")
         print()
         print("Arguments:")
         print("  source.gfa   Source (old) GFA graph")
@@ -657,7 +657,7 @@ def main():
         print("  --min-id FLOAT   Minimum identity threshold (default: 0.9)")
         print()
         print("Example:")
-        print("  python3 airlift.py old.gfa new.gfa input.gaf output.gaf --reads reads.fq --threads 8")
+        print("  python3 panairlift.py old.gfa new.gfa input.gaf output.gaf --reads reads.fq --threads 8")
         print()
         print("Accuracy Features:")
         print("  - Composite scoring (identity + coverage + MAPQ)")
